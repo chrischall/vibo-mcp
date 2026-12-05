@@ -1,5 +1,13 @@
-import { describe, it, expect, vi, afterAll, beforeEach } from 'vitest';
-import { createTestHarness } from '@chrischall/mcp-utils/test';
+import { describe, it, expect, vi, afterAll, afterEach, beforeEach } from 'vitest';
+import type { McpServer } from '@modelcontextprotocol/server';
+import {
+  createTestHarness,
+  expectMintHintContract,
+  listRegisteredTools,
+  mintHintReport,
+  textOf,
+  type ListedTool,
+} from '@chrischall/mcp-utils/test';
 import { client } from '../src/client.js';
 import { LIST_UPCOMING_EVENTS, LIST_HISTORY_EVENTS, GET_NOTIFICATIONS } from '../src/gql.js';
 import { registerProfileTools } from '../src/tools/profile.js';
@@ -30,10 +38,6 @@ const REGISTRARS = [
   registerCommentTools, registerIdeasTools, registerImportTools, registerCollaborationTools,
   registerSectionEditTools, registerSectionManageTools, registerUploadTools, registerSessionTools,
 ];
-
-const DOMAINS = ['school', 'home', 'work', 'family', 'health', 'money', 'travel', 'food'];
-const INTENTS = ['whats-new', 'whats-due', 'whats-on', 'lookup', 'turn-on-off', 'send', 'change', 'other'];
-const KEYS = ['domain', 'intent', 'canonical', 'subject', 'when', 'aliases'];
 
 /** The intent every tool declares — this table is the assertion. */
 const EXPECTED_INTENT: Record<string, string> = {
@@ -81,97 +85,62 @@ const EXPECTED_INTENT: Record<string, string> = {
   vibo_capture_session: 'other',
 };
 
-type Listed = {
-  name: string;
-  inputSchema: { properties?: Record<string, { enum?: unknown[] }> };
-  annotations?: { readOnlyHint?: boolean };
-  _meta?: { mint?: Record<string, unknown> };
-};
-
 const gql = vi.spyOn(client, 'gql').mockResolvedValue(undefined as never);
 let harness: Awaited<ReturnType<typeof createTestHarness>>;
-let served: Listed[];
+let served: ListedTool[] | undefined;
 
-beforeEach(() => { gql.mockClear(); gql.mockResolvedValue(undefined as never); });
+beforeEach(() => {
+  gql.mockClear();
+  gql.mockResolvedValue(undefined as never);
+  // briefDate reads an instant as a date in the USER's zone; pin it so the lines are stable.
+  vi.stubEnv('MCP_USER_TZ', 'UTC');
+});
+afterEach(() => { vi.unstubAllEnvs(); });
 afterAll(async () => { if (harness) await harness.close(); });
 
-async function tools(): Promise<Listed[]> {
-  if (!served) {
-    harness = await createTestHarness((server) => { for (const r of REGISTRARS) r(server, client); });
-    served = (await harness.client.listTools()).tools as Listed[];
-  }
+async function tools(): Promise<void> {
+  harness ??= await createTestHarness((server) => { for (const r of REGISTRARS) r(server, client); });
+}
+
+async function listed(): Promise<ListedTool[]> {
+  served ??= await listRegisteredTools(REGISTRARS.map((r) => (server: McpServer) => r(server, client)));
   return served;
 }
 
-const textOf = (r: unknown): string => ((r as { content: Array<{ text: string }> }).content[0]!).text;
 
 describe('_meta.mint on tools/list', () => {
-  it('names every served tool, so a new tool cannot skip the decision', async () => {
-    const names = (await tools()).map((t) => t.name).filter((n) => n !== 'vibo_healthcheck');
-    expect(names.sort()).toEqual(Object.keys(EXPECTED_INTENT).sort());
+  it('every hint meets the host contract: one family domain, a hint on every tool but the healthcheck', async () => {
+    expectMintHintContract(await listed(), { prefix: 'vibo', domain: 'family' });
+  });
+
+  it('declares the intent table for every served tool, so a new tool cannot skip the decision', async () => {
+    const byIntent: Record<string, string[]> = {};
+    for (const [name, intent] of Object.entries(EXPECTED_INTENT)) (byIntent[intent] ??= []).push(name);
+    const report = mintHintReport(await listed(), { prefix: 'vibo', domain: 'family' });
+    const sorted = (r: Record<string, string[]>) =>
+      Object.fromEntries(
+        Object.entries(r)
+          .map(([k, v]): [string, string[]] => [k, [...v].sort()])
+          .sort(([a], [b]) => a.localeCompare(b)),
+      );
+    expect(sorted(report.byIntent)).toEqual(sorted(byIntent));
+    expect(report.missing).toEqual([]);
   });
 
   it('the healthcheck joins no group', async () => {
-    const hc = (await tools()).find((t) => t.name === 'vibo_healthcheck');
+    const hc = (await listed()).find((t) => t.name === 'vibo_healthcheck');
     expect(hc).toBeDefined();
     expect(hc!._meta?.mint).toBeUndefined();
   });
 
-  it('every other tool declares domain family and its intent', async () => {
-    for (const t of await tools()) {
-      if (t.name === 'vibo_healthcheck') continue;
-      const m = t._meta?.mint;
-      expect(m, t.name).toBeDefined();
-      expect(m!.domain, t.name).toBe('family');
-      expect(m!.intent, t.name).toBe(EXPECTED_INTENT[t.name]);
-    }
-  });
-
-  it('every hint is shaped per the host contract', async () => {
-    for (const t of await tools()) {
-      const m = t._meta?.mint;
-      if (!m) continue;
-      expect(Object.keys(m).filter((k) => !KEYS.includes(k)), t.name).toEqual([]);
-      expect(DOMAINS, t.name).toContain(m.domain);
-      expect(INTENTS, t.name).toContain(m.intent);
-      const props = t.inputSchema.properties ?? {};
-      if ('canonical' in m) {
-        expect(m.canonical, t.name).toBe(true);
-        expect(t.annotations?.readOnlyHint, t.name).toBe(true);
-        expect(['whats-new', 'whats-due', 'whats-on'], t.name).toContain(m.intent);
-        expect(props.view?.enum, t.name).toContain('brief');
-      }
-      if ('subject' in m) expect(props, t.name).toHaveProperty(m.subject as string);
-      if ('when' in m) {
-        const when = m.when as Record<string, string>;
-        expect(Object.keys(when).sort(), t.name).toEqual(['end', 'start']);
-        expect(props, t.name).toHaveProperty(when.start);
-        expect(props, t.name).toHaveProperty(when.end);
-      }
-      if ('aliases' in m) {
-        const aliases = m.aliases as string[];
-        expect(aliases.length, t.name).toBeLessThanOrEqual(8);
-        for (const a of aliases) {
-          expect(a.length, t.name).toBeLessThanOrEqual(40);
-          expect(a, t.name).toBe(a.toLowerCase());
-        }
-      }
-    }
-  });
-
-  it('marks exactly one canonical read per intent: events for whats-on, notifications for whats-new', async () => {
-    const canonical = (await tools())
-      .filter((t) => t._meta?.mint?.canonical === true)
-      .map((t) => [t.name, t._meta!.mint!.intent]);
-    expect(canonical.sort()).toEqual([
-      ['vibo_list_events', 'whats-on'],
-      ['vibo_list_notifications', 'whats-new'],
-    ]);
-  });
-
-  it('the canonical reads carry no subject (nothing here lists people or properties) and no range', async () => {
-    for (const name of ['vibo_list_events', 'vibo_list_notifications']) {
-      const m = (await tools()).find((t) => t.name === name)!._meta!.mint!;
+  it('marks exactly one canonical read per intent: events for whats-on, notifications for whats-new, each with a brief view', async () => {
+    const report = mintHintReport(await listed(), { prefix: 'vibo', domain: 'family' });
+    expect([...report.canonical].sort()).toEqual(['vibo_list_events', 'vibo_list_notifications']);
+    for (const name of report.canonical) {
+      const t = (await listed()).find((x) => x.name === name)!;
+      const props = (t.inputSchema as { properties?: Record<string, { enum?: unknown[] }> }).properties ?? {};
+      expect(props.view?.enum, name).toContain('brief');
+      const m = (t._meta as { mint: Record<string, unknown> }).mint;
       expect(m.subject, name).toBeUndefined();
       expect(m.when, name).toBeUndefined();
       expect((m.aliases as string[]).length, name).toBeGreaterThan(0);
@@ -182,6 +151,23 @@ describe('_meta.mint on tools/list', () => {
 type Envelope = { untrusted_content: boolean; note: string; data: string[] };
 
 describe('vibo_list_events view: brief', () => {
+  it('dates an instant in the user\'s zone, not UTC (the brief contract\'s YYYY-MM-DD)', async () => {
+    await tools();
+    vi.stubEnv('MCP_USER_TZ', 'America/New_York');
+    gql.mockResolvedValue({
+      upcomingEvents: { events: [{ title: 'Late Party', date: '2027-04-11T02:00:00.000Z', role: 'host' }], totalCount: 1 },
+    });
+    const out = JSON.parse(textOf(await harness.callTool('vibo_list_events', { view: 'brief' }))) as Envelope;
+    expect(out.data).toEqual(['Late Party — 2027-04-10 — host, open']);
+  });
+
+  it('notes nothing on the last page of a skipped listing', async () => {
+    await tools();
+    gql.mockResolvedValue({ upcomingEvents: { events: [{ title: 'Last', date: '2027-01-01', role: 'host' }], totalCount: 3 } });
+    const out = JSON.parse(textOf(await harness.callTool('vibo_list_events', { view: 'brief', skip: 2 }))) as Envelope;
+    expect(out.data).toEqual(['Last — 2027-01-01 — host, open']);
+  });
+
   it('answers one enveloped line per event, title — date — status, each ≤ 120 chars', async () => {
     await tools();
     gql.mockResolvedValue({
@@ -198,8 +184,8 @@ describe('vibo_list_events view: brief', () => {
     expect(gql).toHaveBeenCalledWith(LIST_UPCOMING_EVENTS, { pagination: { skip: 0, limit: 20 } });
     expect(out.untrusted_content).toBe(true);
     expect(out.note).toMatch(/hosts/i);
-    expect(out.data[0]).toBe('Spring Gala — 2027-04-10T23:00:00.000Z — host, open');
-    expect(out.data[1]).toMatch(/^x+… — 2027-04-12T00:00:00\.000Z — guest, locked$/);
+    expect(out.data[0]).toBe('Spring Gala — 2027-04-10 — host, open');
+    expect(out.data[1]).toMatch(/^x+… — 2027-04-12 — guest, locked$/);
     expect(out.data[2]).toBe('(untitled event) — no date — host, open');
     for (const line of out.data) expect(line.length).toBeLessThanOrEqual(120);
     expect(out.data).toHaveLength(3);
@@ -292,7 +278,7 @@ describe('vibo_list_notifications view: brief', () => {
     expect(gql).toHaveBeenCalledWith(GET_NOTIFICATIONS, { pagination: { skip: 0, limit: 20 } });
     expect(out.untrusted_content).toBe(true);
     expect(out.data).toEqual([
-      'New song added — 2026-11-01T10:00:00.000Z — unread',
+      'New song added — 2026-11-01 — unread',
       'Only a body — no date — read',
     ]);
   });

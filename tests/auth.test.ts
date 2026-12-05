@@ -17,6 +17,18 @@ afterEach(() => {
 });
 
 describe('session-store', () => {
+  it('a hosted child (MCP_DATA_DIR, no VIBO_SESSION_FILE) keeps the session under the data dir, not $HOME', () => {
+    delete process.env.VIBO_SESSION_FILE;
+    vi.stubEnv('MCP_DATA_DIR', dir);
+    try {
+      saveSession({ accessToken: 'AT', refreshToken: 'RT' });
+      expect(existsSync(join(dir, '.vibo-mcp', 'session.json'))).toBe(true);
+      expect(loadSession()).toEqual({ accessToken: 'AT', refreshToken: 'RT' });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('round-trips a captured session and persists 0600', () => {
     expect(loadSession()).toBeNull();
     saveSession({ accessToken: 'AT', refreshToken: 'RT' });

@@ -17,6 +17,7 @@ import { registerUploadTools } from '../src/tools/uploads.js';
 import { registerSessionTools } from '../src/tools/session.js';
 import { client } from '../src/client.js';
 import { createTestHarness } from './helpers.js';
+import { annotationProblems, type ListedTool } from '@chrischall/mcp-utils/test';
 
 describe('tool registry', () => {
   let harness: Awaited<ReturnType<typeof createTestHarness>>;
@@ -99,6 +100,11 @@ describe('tool registry', () => {
     ].sort();
 
     expect(names).toEqual(expected);
+  });
+
+  it('meets the fleet annotation contract (boolean hints, declared destructiveHint on writes, no destructive reads)', async () => {
+    const { tools } = await harness.client.listTools();
+    expect(annotationProblems(tools as ListedTool[])).toEqual([]);
   });
 
   it('marks every mutating tool as not read-only and gives reads a read-only hint', async () => {

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/server';
-import { McpToolError, minifiedResult, confirmTokenParam, toolAnnotations } from '@chrischall/mcp-utils';
-import { blobStoreFromEnv, mintUploadSlot, uploadSlotRequestSchema, MAX_UPLOAD_FILES } from '@chrischall/mcp-utils/export';
+import { minifiedResult, confirmTokenParam, toolAnnotations } from '@chrischall/mcp-utils';
+import { registerUploadSlotsTool } from '@chrischall/mcp-utils/export';
 import type { ViboClient } from '../client.js';
 import { UPLOAD_USER_PHOTO } from '../gql.js';
 import {
@@ -27,36 +27,15 @@ export function registerUploadTools(
   client: ViboClient,
   resolveUpload: UploadResolver = nodeUploadResolver,
 ): void {
-  // Literal name (= UPLOAD_SLOT_TOOL): tests/skill-sync.test.ts scans for it.
-  server.registerTool(
-    'vibo_upload_slots',
-    {
-      description:
-        `Get signed upload URLs for files to send to Vibo when this server cannot read your filesystem (a hosted/remote connection). For each file, PUT its bytes to \`uploadUrl\` with exactly the returned Content-Type (the \`curl\` field is a ready command), then pass the slot's \`blobKey\` to vibo_set_profile_photo (\`blobKey\`) or vibo_answer_question (\`imageBlobKeys\`/\`fileBlobKeys\`). Each URL expires in 30 minutes; files over 25 MiB are refused when used. The stored copy is deleted once Vibo accepts it. Uploads nothing to Vibo by itself. Only available on a deployment with a blob store; otherwise send small files inline as base64.`,
-      annotations: toolAnnotations({ title: 'Get Vibo upload slots', readOnly: true, openWorld: true }),
-      _meta: familyMeta('other'),
-      inputSchema: z.object({
-        files: z
-          .array(uploadSlotRequestSchema)
-          .min(1)
-          .max(MAX_UPLOAD_FILES)
-          .describe(`One entry per file to upload (at most ${MAX_UPLOAD_FILES}).`),
-      }),
-    },
-    async ({ files }) => {
-      const store = blobStoreFromEnv();
-      if (!store) {
-        throw new McpToolError(
-          'Upload slots need the blob store a hosted deployment provides, and this server has no blob store.',
-          {
-            hint: 'Pass a local file `path` (local install), or the bytes as base64 `fileData` / `images` / `files`.',
-          },
-        );
-      }
-      const slots = files.map((req) => mintUploadSlot(store, req));
-      return minifiedResult({ slots, maxBytes: MAX_UPLOAD_BYTES });
-    },
-  );
+  registerUploadSlotsTool(server, {
+    name: UPLOAD_SLOT_TOOL,
+    consumers:
+      'vibo_set_profile_photo (`blobKey`) or vibo_answer_question (`imageBlobKeys`/`fileBlobKeys`); the stored copy is deleted once Vibo accepts it',
+    maxBytes: MAX_UPLOAD_BYTES,
+    noStoreHint: 'Pass a local file `path` (local install), or the bytes as base64 `fileData` / `images` / `files`.',
+    annotations: { title: 'Get Vibo upload slots' },
+    _meta: familyMeta('other'),
+  });
 
   server.registerTool(
     'vibo_set_profile_photo',

@@ -6,7 +6,7 @@ import {
   readEnvVar,
   McpToolError,
   SessionNotAuthenticatedError,
-  detectEdgeBlock,
+  assertNotEdgeBlocked,
   EdgeBlockedError,
   truncateErrorMessage,
   withAmbientCancellation,
@@ -180,8 +180,7 @@ function uploadTransportError(err: unknown): McpToolError {
 async function readGraphQLBody<T>(response: Response): Promise<GraphQLResponse<T>> {
   if (response.status >= 400) {
     const text = await response.text().catch(() => '');
-    const edge = detectEdgeBlock({ body: text, headers: response.headers, status: response.status });
-    if (edge !== null) throw new EdgeBlockedError(response.status, edge.vendor, { service: SERVICE });
+    assertNotEdgeBlocked({ body: text, headers: response.headers, status: response.status }, { service: SERVICE });
     try {
       return JSON.parse(text) as GraphQLResponse<T>;
     } catch {

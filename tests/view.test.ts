@@ -9,10 +9,8 @@ import { registerCollaborationTools } from '../src/tools/collaboration.js';
 import { registerPlaylistTools } from '../src/tools/playlists.js';
 import { client } from '../src/client.js';
 import { createTestHarness } from './helpers.js';
+import { textOf } from '@chrischall/mcp-utils/test';
 
-/** The serialised text of a tool result — always a single text block here. */
-const textOf = (r: ReturnType<typeof viewResponse>): string =>
-  (r.content[0] as { text: string }).text;
 
 /**
  * The `view` vocabulary is only worth having if the DEFAULT is the cheap rung.

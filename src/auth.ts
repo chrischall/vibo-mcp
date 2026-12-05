@@ -16,7 +16,7 @@
 // never load it — the .mcpb bundle externalizes it, and an eager import would
 // crash the server at load. Tests inject a fake `bootstrap` via `deps`.
 
-import { McpToolError } from '@chrischall/mcp-utils';
+import { McpToolError, messageOf } from '@chrischall/mcp-utils';
 import { VERSION } from './version.js';
 import type { ViboSession } from './session-store.js';
 
@@ -65,7 +65,7 @@ export async function captureViboSession(deps: CaptureDeps = {}): Promise<ViboSe
       onWaiting: (hint: string) => process.stderr.write(`[vibo-mcp] ${hint}\n`),
     });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
+    const msg = messageOf(err);
     // @fetchproxy errors that know their own remedy (FetchproxyHintedError —
     // e.g. capability_unavailable: this browser can't do that) carry a `hint`;
     // keep it rather than telling the user to (re)install the extension.

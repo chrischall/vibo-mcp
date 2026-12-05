@@ -6,6 +6,7 @@ import { withCallSignal } from '@chrischall/mcp-utils';
 import { ViboClient } from '../src/client.js';
 import { saveSession } from '../src/session-store.js';
 import { GET_ME } from '../src/gql.js';
+import { stubUpload } from './helpers.js';
 
 type RouterResult = { status?: number; data?: unknown; errors?: unknown };
 interface Call {
@@ -149,7 +150,7 @@ describe('ViboClient auth lifecycle', () => {
       return { errors: [{ code: 'FORBIDDEN', message: 'You do not have permission to remove users' }] };
     });
     const client = new ViboClient();
-    const err = await client.gql('mutation removeUser { removeUser }').catch((e: unknown) => e as Error);
+    const err = await client.gql<never>('mutation removeUser { removeUser }').catch((e: unknown) => e as Error);
     expect(err).toBeInstanceOf(Error);
     expect(err.message).toMatch(/permission/i);
     expect(err.message).not.toMatch(/sign in|not signed in|log in/i);
@@ -161,7 +162,7 @@ describe('ViboClient auth lifecycle', () => {
     process.env.VIBO_REFRESH_TOKEN = 'RT0';
     const calls = installFetch(() => ({ errors: [{ message: 'Action is not allowed for user' }] }));
     const client = new ViboClient();
-    const err = await client.gql('mutation reorderSongsBatch { x }').catch((e: unknown) => e as Error & { hint?: string });
+    const err = await client.gql<never>('mutation reorderSongsBatch { x }').catch((e: unknown) => e as Error & { hint?: string });
     expect(err.message).toMatch(/permission/i);
     expect(err.message).toContain('Action is not allowed for user');
     expect(calls).toHaveLength(1); // no refresh, no replay
@@ -172,7 +173,7 @@ describe('ViboClient auth lifecycle', () => {
     process.env.VIBO_REFRESH_TOKEN = 'RT0';
     installFetch(() => ({ errors: [{ message: 'Links are not allowed in comments' }] }));
     const client = new ViboClient();
-    const err = await client.gql('mutation x { x }').catch((e: unknown) => e as Error);
+    const err = await client.gql<never>('mutation x { x }').catch((e: unknown) => e as Error);
     expect(err.message).toContain('Links are not allowed in comments');
     expect(err.message).not.toMatch(/permission/i);
   });
@@ -452,7 +453,7 @@ describe('cancellation', () => {
 describe('multipart upload responses', () => {
   const upload = () =>
     new ViboClient().gqlUpload('mutation uploadUserPhoto($photo: Upload!) { uploadUserPhoto(photo: $photo) }', { photo: null }, {
-      'variables.photo': { blob: new Blob(['x']), filename: 'a.jpg' },
+      'variables.photo': stubUpload('x', 'a.jpg'),
     });
   function respond(status: number, text: string, headers: Record<string, string> = {}) {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({
@@ -580,7 +581,7 @@ describe('timeouts and dropped connections', () => {
     failFetch('TimeoutError');
     const err = (await new ViboClient()
       .gqlUpload('mutation uploadUserPhoto($photo: Upload!) { uploadUserPhoto(photo: $photo) }', { photo: null }, {
-        'variables.photo': { blob: new Blob(['x']), filename: 'a.jpg' },
+        'variables.photo': stubUpload('x', 'a.jpg'),
       })
       .catch((e: unknown) => e)) as Error & { hint?: string };
     expect(err.message).toMatch(/timed out/);

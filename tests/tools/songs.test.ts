@@ -204,6 +204,28 @@ describe('song tools', () => {
     expect(reads.length).toBe(addVerifyDelaysMs.length);
   });
 
+  it('vibo_add_song_to_section stops waiting between re-reads when the call is cancelled', async () => {
+    fakeAdd({ addSongToSection: { added: true, songId: 'ss9', totalCount: 0 } });
+    const { confirmToken } = await previewCall(harness, 'vibo_add_song_to_section', addArgs);
+    const saved = [...addVerifyDelaysMs];
+    addVerifyDelaysMs.splice(0, addVerifyDelaysMs.length, 0, 300);
+    try {
+      const ac = new AbortController();
+      const call = harness.client.callTool(
+        { name: 'vibo_add_song_to_section', arguments: { ...addArgs, confirmToken } },
+        { signal: ac.signal },
+      );
+      setTimeout(() => ac.abort(), 50);
+      await expect(call).rejects.toThrow();
+      // Wait past the second delay: a plain sleep would re-read at 300 ms anyway.
+      await new Promise((r) => setTimeout(r, 600));
+      const reads = gql.mock.calls.filter(([doc]) => doc !== ADD_SONG_TO_SECTION);
+      expect(reads.length).toBe(1);
+    } finally {
+      addVerifyDelaysMs.splice(0, addVerifyDelaysMs.length, ...saved);
+    }
+  });
+
   it('vibo_add_song_to_section accepts a late-appearing song (stale first re-read)', async () => {
     const { state } = fakeAdd({ addSongToSection: { added: true, songId: 'ss9' } });
     let reads = 0;

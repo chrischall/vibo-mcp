@@ -1,19 +1,33 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/server';
-import { McpToolError, minifiedResult, confirmTokenParam, toolAnnotations } from '@chrischall/mcp-utils';
+import {
+  McpToolError,
+  briefDate,
+  briefFlat,
+  briefLine,
+  briefResult,
+  briefViewParam,
+  confirmTokenParam,
+  isBriefView,
+  minifiedResult,
+  toolAnnotations,
+} from '@chrischall/mcp-utils';
 import type { ViboClient } from '../client.js';
 import { GET_NOTIFICATIONS, GET_NOTIFICATIONS_COUNT, MARK_AS_READ } from '../gql.js';
 import { limitSchema, skipSchema, pagination, confirmWrite, CONFIRM_NOTE } from './shared.js';
 import { VIBO_VIEWS, viewResponse } from '../view.js';
 import { familyMeta } from './hints.js';
-import { briefLine, briefLines, isoDate, pageOf, text, untrustedBriefResponse } from '../brief.js';
+import { pageOf } from '../brief.js';
 
 /** Who writes the text a brief notification line carries. */
 const NOTIFICATION_AUTHOR = 'Notification text quotes what other event members and the DJ wrote.';
 
-/** One notification as `header — <ISO date | no date> — <read|unread>`, ≤ 120 chars. */
+/** One notification as `header — <YYYY-MM-DD | no date> — <read|unread>`, ≤ 120 chars. */
 export function notificationBrief(n: Record<string, unknown>): string {
-  return briefLine(text(n.header) ?? text(n.body) ?? '(notification)', isoDate(n.createdAt), n.isRead === true ? 'read' : 'unread');
+  return briefLine(
+    { title: briefFlat(n.header) ?? briefFlat(n.body), date: briefDate(n.createdAt), status: n.isRead === true ? 'read' : 'unread' },
+    { untitled: '(notification)' },
+  );
 }
 
 export function registerNotificationTools(server: McpServer, client: ViboClient): void {
@@ -28,14 +42,10 @@ export function registerNotificationTools(server: McpServer, client: ViboClient)
         aliases: ['dj', 'vibo', 'notifications', 'updates', 'wedding music', 'song requests'],
       }),
       inputSchema: z.object({
-        view: z
-          .enum([...VIBO_VIEWS, 'brief'])
-          .optional()
-          .describe(
-            'compact (default) strips image/avatar URLs; "full" returns Vibo\'s payload untouched; "brief" ' +
-              'returns one line per notification: header — <ISO date | no date> — <read|unread>, inside the ' +
-              'untrusted-data envelope, with "-- none" for none and "-- N of M shown" / "-- more" when partial.',
-          ),
+        view: briefViewParam(
+          VIBO_VIEWS,
+          'compact strips image/avatar URLs. A brief line\'s title is the notification header and its status <read|unread>.',
+        ),
         limit: limitSchema,
         skip: skipSchema,
       }),
@@ -43,9 +53,9 @@ export function registerNotificationTools(server: McpServer, client: ViboClient)
     async ({ limit, skip, view }) => {
       const page = pagination(limit, skip);
       const data = await client.gql<{ getNotifications: unknown }>(GET_NOTIFICATIONS, { pagination: page });
-      if (view === 'brief') {
-        const lines = briefLines(pageOf(data.getNotifications, 'notifications', page.skip), notificationBrief);
-        return untrustedBriefResponse(lines, NOTIFICATION_AUTHOR);
+      if (isBriefView(view)) {
+        const { items, notes } = pageOf(data.getNotifications, 'notifications', page.skip);
+        return briefResult(items.map(notificationBrief), { ...notes, whoWrote: NOTIFICATION_AUTHOR });
       }
       return viewResponse(view, data.getNotifications);
     },
