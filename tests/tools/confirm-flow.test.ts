@@ -6,7 +6,7 @@ import { registerQuestionTools } from '../../src/tools/questions.js';
 import { CREATE_SONG_COMMENT, DELETE_SECTION_COMMENT } from '../../src/gql.js';
 import type { UploadFile, FileRef } from '../../src/upload-source.js';
 import { createTestHarness, previewCall, stubUpload } from '../helpers.js';
-import { parseToolResult } from '@chrischall/mcp-utils/test';
+import { ELICIT_DECLINE, parseToolResult, restoreEnvAfterEach } from '@chrischall/mcp-utils/test';
 
 // Repo-wide properties of the confirm-token gate, exercised on a few tools.
 // Every gated tool's own two-phase test lives beside its other tests.
@@ -25,7 +25,7 @@ const register = (s: Parameters<Parameters<typeof createTestHarness>[0]>[0]) => 
 
 const commentArgs = { eventId: 'e1', sectionId: 's1', songId: 'so1', message: 'play this loud' };
 
-const savedEnv = { ...process.env };
+restoreEnvAfterEach();
 let harness: Awaited<ReturnType<typeof createTestHarness>> | undefined;
 
 beforeEach(() => {
@@ -37,8 +37,6 @@ beforeEach(() => {
 afterEach(async () => {
   if (harness) await harness.close();
   harness = undefined;
-  for (const k of Object.keys(process.env)) if (!(k in savedEnv)) delete process.env[k];
-  Object.assign(process.env, savedEnv);
 });
 
 type Rejection = { status: string; error: string; confirmToken?: string };
@@ -187,9 +185,7 @@ describe('elicitation (client that can show a confirmation prompt)', () => {
   });
 
   it('writes nothing when the user declines', async () => {
-    harness = await createTestHarness(register, {
-      elicitation: async () => ({ action: 'decline' }),
-    });
+    harness = await createTestHarness(register, ELICIT_DECLINE);
     const res = await harness.callTool('vibo_delete_section_comment', deleteArgs);
     expect(parseToolResult<{ confirmed: boolean }>(res).confirmed).toBe(false);
     expect(gql).not.toHaveBeenCalled();

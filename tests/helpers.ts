@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { expect, type MockInstance } from 'vitest';
 import type { UploadFile } from '../src/upload-source.js';
-import { parseToolResult, type TestHarness } from '@chrischall/mcp-utils/test';
+import { confirmPreview, type TestHarness } from '@chrischall/mcp-utils/test';
 
 export { createTestHarness } from '@chrischall/mcp-utils/test';
 
@@ -15,16 +15,13 @@ export interface ConfirmationRequired {
   preview: { action: string; willSend: Record<string, unknown> };
 }
 
-/** Call a gated tool WITHOUT a token and assert it answered with a preview. */
+/** Call a gated tool WITHOUT a token and assert it answered with a preview (mcp-utils' `confirmPreview`, typed for Vibo's preview). */
 export async function previewCall(
   harness: TestHarness,
   name: string,
   args: Record<string, unknown>,
 ): Promise<ConfirmationRequired> {
-  const body = parseToolResult<ConfirmationRequired>(await harness.callTool(name, args));
-  expect(body.status).toBe('confirmation-required');
-  expect(typeof body.confirmToken).toBe('string');
-  return body;
+  return (await confirmPreview(harness, name, args)) as unknown as ConfirmationRequired;
 }
 
 /**
