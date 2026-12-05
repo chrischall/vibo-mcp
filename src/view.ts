@@ -1,4 +1,4 @@
-import { minifiedResult, resolveView, stripMediaUrls, viewParam, type View } from '@chrischall/mcp-utils';
+import { createViewKit } from '@chrischall/mcp-utils';
 
 /**
  * The rungs this server honours (`@chrischall/mcp-utils`' `view` vocabulary;
@@ -37,6 +37,8 @@ const EVENT_USERS_NOTE =
   'avatar URLs; "full" returns Vibo\'s payload untouched, emails included. This document\'s field list is ' +
   'fixed by its query, so the projection cannot drop an unknown field.';
 
+const kit = createViewKit(VIBO_VIEWS, { note: NOTE, label: 'vibo-mcp' });
+
 /**
  * The `view` parameter every read tool whose GraphQL document selects media
  * (thumbnails, `imageUrl`, `images { url }`) takes. Reads that select no media
@@ -44,22 +46,19 @@ const EVENT_USERS_NOTE =
  * to strip and take no `view`; `tests/view.test.ts` ("view coverage") pins the
  * correspondence.
  */
-export const viewArg = (): ReturnType<typeof viewParam> => viewParam(VIBO_VIEWS, { note: NOTE });
+export const viewArg = (): ReturnType<typeof kit.viewArg> => kit.viewArg();
 
 /**
  * `vibo_list_event_users`' `view` parameter — the one exception to NOTE's
  * "no field projection" (see the docblock above), so its schema says so.
  */
-export const eventUsersViewArg = (): ReturnType<typeof viewParam> =>
-  viewParam(VIBO_VIEWS, { note: EVENT_USERS_NOTE });
+export const eventUsersViewArg = (): ReturnType<typeof kit.viewArg> => kit.viewArg(EVENT_USERS_NOTE);
 
 /**
- * Answer in the requested rung.
+ * Answer in the requested rung: compact strips media URLs, full is untouched.
  *
  * Only ever called from a READ tool. A write's response is a receipt — an id,
  * a status — with nothing to strip and everything to keep.
  */
-export function viewResponse(view: string | undefined, data: unknown): ReturnType<typeof minifiedResult> {
-  const rung: View = resolveView(view, VIBO_VIEWS);
-  return minifiedResult(rung === 'compact' ? stripMediaUrls(data) : data);
-}
+export const viewResponse = (view: string | undefined, data: unknown): ReturnType<typeof kit.viewResponse> =>
+  kit.viewResponse(view, data);

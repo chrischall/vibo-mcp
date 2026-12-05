@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/server';
-import { McpToolError, minifiedResult, confirmTokenParam, toolAnnotations } from '@chrischall/mcp-utils';
+import { McpToolError, cancellableSleep, minifiedResult, confirmTokenParam, toolAnnotations } from '@chrischall/mcp-utils';
 import { viewArg, viewResponse } from '../view.js';
 import type { ViboClient } from '../client.js';
 import { GET_SECTION_SONGS, SEARCH_SONGS, ADD_SONG_TO_SECTION, TOGGLE_LIKE } from '../gql.js';
@@ -15,8 +15,6 @@ import { familyMeta } from './hints.js';
  * proof; three spread over ~2s is. Exported so tests can zero them.
  */
 export const addVerifyDelaysMs = [0, 700, 1500];
-
-const sleep = (ms: number) => (ms > 0 ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve());
 
 interface AddSongResponse {
   added?: boolean;
@@ -190,7 +188,8 @@ export function registerSongTools(server: McpServer, client: ViboClient): void {
         (!!res.songId && s._id === res.songId) || (!!viboSongId && s.viboSongId === viboSongId);
       let found: SectionSongRef | undefined;
       for (const delay of addVerifyDelaysMs) {
-        await sleep(delay);
+        // Cancellable, so an abandoned call stops instead of re-reading on.
+        if (delay > 0) await cancellableSleep(delay);
         found = (await fetchSectionSongs(client, eventId, sectionId)).find(isOurs);
         if (found) break;
       }

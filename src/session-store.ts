@@ -1,10 +1,9 @@
-import { homedir } from 'os';
-import { join } from 'path';
-import { readEnvVar } from '@chrischall/mcp-utils';
-import { SessionStore } from '@chrischall/mcp-utils/session';
+import { SessionStore, resolveStateFile } from '@chrischall/mcp-utils/session';
 
 // Where a browser-captured token pair is persisted so it survives MCP restarts.
-// Override with VIBO_SESSION_FILE (used by tests). Backed by mcp-utils
+// Override with VIBO_SESSION_FILE (used by tests); otherwise
+// <MCP_DATA_DIR | HOME>/.vibo-mcp/session.json, so a hosted child keeps it on
+// its persistent data dir. Backed by mcp-utils
 // SessionStore: 0600 file in a 0700 dir, on-disk JSON array of records, and a
 // `.corrupt` backup on parse failure. Vibo persists exactly one token pair, so
 // the store holds a single record under a fixed key; a stale pre-migration
@@ -35,7 +34,7 @@ interface StoredSession extends Record<string, unknown> {
 // dynamically, matching the previous read-env-on-every-call behaviour.
 function openStore(): SessionStore<StoredSession> {
   return new SessionStore<StoredSession>({
-    filePath: readEnvVar('VIBO_SESSION_FILE') ?? join(homedir(), '.vibo-mcp', 'session.json'),
+    filePath: resolveStateFile({ envVar: 'VIBO_SESSION_FILE', subdir: '.vibo-mcp', fileName: 'session.json' }),
     keyOf: (s) => (typeof s.key === 'string' && s.key ? s.key : SESSION_KEY),
     normalizeKey: (k) => k, // fixed single key — no origin normalization
   });

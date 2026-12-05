@@ -15,6 +15,8 @@ function registeredNames(): string[] {
     if (!f.endsWith('.ts')) continue;
     const src = readFileSync(join(TOOLS_DIR, f), 'utf8');
     for (const m of src.matchAll(/registerTool\(\s*'(vibo_[a-z_]+)'/g)) names.add(m[1]);
+    // Tools registered through an mcp-utils registrar name themselves via a constant.
+    if (/registerUploadSlotsTool\(/.test(src)) names.add('vibo_upload_slots');
   }
   return [...names].sort();
 }

@@ -1,6 +1,17 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/server';
-import { McpToolError, minifiedResult, confirmTokenParam, toolAnnotations } from '@chrischall/mcp-utils';
+import {
+  McpToolError,
+  briefDate,
+  briefFlat,
+  briefLine,
+  briefResult,
+  briefViewParam,
+  confirmTokenParam,
+  isBriefView,
+  minifiedResult,
+  toolAnnotations,
+} from '@chrischall/mcp-utils';
 import type { ViboClient } from '../client.js';
 import {
   LIST_UPCOMING_EVENTS,
@@ -13,15 +24,18 @@ import {
 } from '../gql.js';
 import { limitSchema, skipSchema, pagination, confirmWrite, CONFIRM_NOTE } from './shared.js';
 import { familyMeta } from './hints.js';
-import { briefLine, briefLines, isoDate, pageOf, text, untrustedBriefResponse } from '../brief.js';
+import { pageOf } from '../brief.js';
 
 /** Who writes the text a brief event line carries. */
 const EVENT_TITLES_AUTHOR = 'Event titles are written by the event\'s hosts and DJ, not by Vibo.';
 
-/** One event as `title — <ISO date | no date> — <role>, <open|locked>`, ≤ 120 chars. */
+/** One event as `title — <YYYY-MM-DD | no date> — <role>, <open|locked>`, ≤ 120 chars. */
 export function eventBrief(e: Record<string, unknown>): string {
-  const role = text(e.role) ?? 'member';
-  return briefLine(text(e.title) ?? '(untitled event)', isoDate(e.date), `${role}, ${e.isLocked === true ? 'locked' : 'open'}`);
+  const role = briefFlat(e.role) ?? 'member';
+  return briefLine(
+    { title: briefFlat(e.title), date: briefDate(e.date), status: `${role}, ${e.isLocked === true ? 'locked' : 'open'}` },
+    { untitled: '(untitled event)' },
+  );
 }
 
 export function registerEventTools(server: McpServer, client: ViboClient): void {
@@ -40,14 +54,10 @@ export function registerEventTools(server: McpServer, client: ViboClient): void 
         q: z.string().optional().describe('Search events by title.'),
         limit: limitSchema,
         skip: skipSchema,
-        view: z
-          .enum(['full', 'brief'])
-          .optional()
-          .describe(
-            '"full" (default) returns Vibo\'s payload as it arrived; "brief" returns one line per event: ' +
-              'title — <ISO date | no date> — <your role>, <open|locked>, inside the untrusted-data envelope, ' +
-              'with "-- none" for no events and "-- N of M shown" / "-- more" when the page is partial.',
-          ),
+        view: briefViewParam(
+          ['full'],
+          'Without a view, Vibo\'s payload is returned as it arrived. A brief line\'s status is <your role>, <open|locked>.',
+        ),
       }),
     },
     async ({ past, q, limit, skip, view }) => {
@@ -58,9 +68,9 @@ export function registerEventTools(server: McpServer, client: ViboClient): void 
       const doc = past ? LIST_HISTORY_EVENTS : LIST_UPCOMING_EVENTS;
       const data = await client.gql<Record<string, unknown>>(doc, variables);
       const page = past ? data.historyEvents : data.upcomingEvents;
-      if (view === 'brief') {
-        const lines = briefLines(pageOf(page, 'events', variables.pagination.skip), eventBrief);
-        return untrustedBriefResponse(lines, EVENT_TITLES_AUTHOR);
+      if (isBriefView(view)) {
+        const { items, notes } = pageOf(page, 'events', variables.pagination.skip);
+        return briefResult(items.map(eventBrief), { ...notes, whoWrote: EVENT_TITLES_AUTHOR });
       }
       return minifiedResult(page);
     },
