@@ -8,8 +8,8 @@ over stdio (16 reads + 27 writes/actions, confirmation-gated where they mutate).
 ## Commands
 
 ```bash
-npm run build          # tsc + esbuild bundle → dist/index.js + dist/bundle.js
-npm test               # vitest run
+npm run build          # tsc + mcp-utils-bundle → dist/index.js + dist/bundle.js
+npm test               # typecheck (src + tests, tsconfig.test.json) + vitest run
 npm run test:watch     # vitest watch
 npm run test:coverage  # vitest run --coverage (v8 reporter, no thresholds)
 ```
@@ -36,12 +36,12 @@ src/
                   #   isolated client before adopting it (never the env login,
                   #   never session.json — the tool persists after it succeeds)
   auth.ts         # captureViboSession() — fetchproxy browser-bridge token capture (SSO)
-  session-store.ts# persist {accessToken,refreshToken} to ~/.vibo-mcp/session.json (0600)
+  session-store.ts# persist {accessToken,refreshToken} to <MCP_DATA_DIR|~>/.vibo-mcp/session.json (0600)
   gql.ts          # all GraphQL operation documents (selections from introspection)
   reorder.ts      # planMoves() — "move these after X" as single-item reorder
                   #   calls (Vibo: source lands after target; null = first)
-  brief.ts        # view: "brief" lines (title — date — status, ≤ 120 chars,
-                  #   "-- " note lines) in the untrusted-data envelope
+  brief.ts        # pageOf() — Vibo's paging fields → brief notes; the lines
+                  #   themselves are mcp-utils briefLine/briefDate/briefResult
   upload-source.ts# nodeUploadResolver — exactly one of path | inline base64 |
                   #   blobKey → validated in-memory UploadFile (mcp-utils
                   #   resolveUploadSource; see "Uploads" below)
@@ -69,7 +69,7 @@ src/
                         #   into the hosted blob store; read-only)
     session.ts          # capture_session (SSO browser token capture)
     shared.ts           # pagination + confirmWrite (confirmation gate) helpers
-    hints.ts            # familyMeta() — context-group `_meta.mint` hints
+    hints.ts            # familyMeta = mintMeta('family') — `_meta.mint` hints
 ```
 
 Every tool except `vibo_healthcheck` carries `_meta: familyMeta(intent, …)`
@@ -299,10 +299,9 @@ unsubstituted `${FOO}` placeholders as unset.
 
 ## Versioning
 
-Version lives in `src/version.ts` (`VERSION`, marked `x-release-please-version`),
-mirrored into `package.json`, `manifest.json`, `server.json` (×2), and the two
-`.claude-plugin/*` manifests. **Don't hand-bump** — release-please owns it via
-`extra-files`. `versionSyncTest` fails the build if any marker drifts.
+Version lives in `src/version.ts` (`VERSION`, marked `x-release-please-version`).
+Version-carrying files, the `server.json` description limit and the
+don't-hand-bump rule: see `chrischall/workflows` `docs/fleet-conventions.md`.
 
 <!-- pr-workflow:v3 -->
 ## Pull requests & release notes
@@ -336,4 +335,9 @@ write-verification, transport archetypes, testing traps) live in
   via `await import(...)` inside `captureViboSession`; the bundle script marks it
   `--external`. So the .mcpb boots fine but `vibo_capture_session` only works on
   the npm/`npx` install (node_modules present). Never add a top-level import of it.
+- **The bundle passes `--no-zod-alias`.** With mcp-utils-bundle's default
+  `zod/v4` → CommonJS alias, the bundle carries a second copy of zod (the repo
+  imports ESM `zod`), growing it from ~1.6 MB to ~2.6 MB for no behaviour
+  change; without it the output is the previous esbuild one-liner's plus the
+  `createRequire` banner.
 - **stdio transport**: logs go to **stderr** only — stdout is JSON-RPC.

@@ -41,15 +41,15 @@ first tool call.
 ### ContextMint Bridge (for SSO capture)
 
 `vibo_capture_session` reads your signed-in tab through the ContextMint Bridge
-browser extension. Install it from
-[github.com/nullnet-app/contextmint-bridge/releases](https://github.com/nullnet-app/contextmint-bridge/releases):
+browser extension:
 
-- **Chrome:** download the Chrome zip, unzip it, and load it unpacked at
-  `chrome://extensions` (Developer mode → Load unpacked).
-- **Safari:** not available yet — it will ship inside the ContextMint app,
-  which has no public download. Use Chrome for now.
+- **Chrome:** install it from the Chrome Web Store.
+- **Safari:** install it from the App Store.
+- **Fallback:** the release zip from
+  [github.com/nullnet-app/contextmint-bridge/releases](https://github.com/nullnet-app/contextmint-bridge/releases),
+  loaded unpacked at `chrome://extensions` (Developer mode → Load unpacked).
 
-Approve the pair code the extension shows on first use.
+Approve the 8-digit pair code the extension shows on first use.
 
 ContextMint Bridge is the fetchproxy browser extension under its new name, from
 the same maintainer — fetchproxy's own README
