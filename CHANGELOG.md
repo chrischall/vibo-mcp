@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.6.1](https://github.com/chrischall/vibo-mcp/compare/v2.6.0...v2.6.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* adopt mcp-utils 3.13 shared kit (brief view, mint hints, bridge port) ([#224](https://github.com/chrischall/vibo-mcp/issues/224)) ([d45a68d](https://github.com/chrischall/vibo-mcp/commit/d45a68d08aef21760937dcfe0e58d9e73f54796b))
+* **deps:** bump cross-spawn ([#223](https://github.com/chrischall/vibo-mcp/issues/223)) ([11293e7](https://github.com/chrischall/vibo-mcp/commit/11293e794225a1fb1c7dadaaef604a352f25e4e9))
+* **deps:** bump mcp-utils to 3.13.1 and address 3.13 kit review follow-ups ([#226](https://github.com/chrischall/vibo-mcp/issues/226)) ([bdf59c4](https://github.com/chrischall/vibo-mcp/commit/bdf59c49396f31484d94618b57d0f8ca3739ac29))
+* **deps:** bump the production-dependencies group with 3 updates ([#217](https://github.com/chrischall/vibo-mcp/issues/217)) ([d490df8](https://github.com/chrischall/vibo-mcp/commit/d490df8fa59bb9718c104e9bd87ee49b1c0553f5))
+
 ## [2.6.0](https://github.com/chrischall/vibo-mcp/compare/v2.5.0...v2.6.0) (2026-11-07)
 
 
