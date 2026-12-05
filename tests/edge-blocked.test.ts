@@ -74,7 +74,7 @@ describe('CDN/WAF edge blocks', () => {
     );
     global.fetch = fetchMock as unknown as typeof fetch;
     const client = new ViboClient({ accessToken: 'AT', refreshToken: 'RT' });
-    const err = await client.gql('query getMe { me { _id } }').catch((e) => e);
+    const err = await client.gql<never>('query getMe { me { _id } }').catch((e: unknown) => e as EdgeBlockedError);
     expect(err).toBeInstanceOf(EdgeBlockedError);
     expect(err.status).toBe(403);
     // Nothing rotated or overwritten: the refresh token is still the one we had.
