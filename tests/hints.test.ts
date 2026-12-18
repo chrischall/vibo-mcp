@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterAll, afterEach, beforeEach } from 'vites
 import type { McpServer } from '@modelcontextprotocol/server';
 import {
   createTestHarness,
+  expectCanonicalReadContract,
   expectMintHintContract,
   listRegisteredTools,
   mintHintReport,
@@ -142,9 +143,19 @@ describe('_meta.mint on tools/list', () => {
       expect(props.view?.enum, name).toContain('brief');
       const m = (t._meta as { mint: Record<string, unknown> }).mint;
       expect(m.subject, name).toBeUndefined();
-      expect(m.when, name).toBeUndefined();
       expect((m.aliases as string[]).length, name).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('canonical read decisions', () => {
+  it('events are ranged by start/end; notifications stand: unread or latest, whatever the window', async () => {
+    expectCanonicalReadContract(await listed(), {
+      vibo_list_events: 'ranged',
+      vibo_list_notifications: 'standing',
+    });
+    const events = (await listed()).find((t) => t.name === 'vibo_list_events')!;
+    expect((events._meta as { mint: { when?: unknown } }).mint.when).toEqual({ start: 'start', end: 'end' });
   });
 });
 

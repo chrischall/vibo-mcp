@@ -42,6 +42,8 @@ src/
                   #   calls (Vibo: source lands after target; null = first)
   brief.ts        # pageOf() — Vibo's paging fields → brief notes; the lines
                   #   themselves are mcp-utils briefLine/briefDate/briefResult
+  events-range.ts # vibo_list_events start/end: reads the whole list(s) and filters
+                  #   here, because Vibo's EventsFilterInput has no date field
   upload-source.ts# nodeUploadResolver — exactly one of path | inline base64 |
                   #   blobKey → validated in-memory UploadFile (mcp-utils
                   #   resolveUploadSource; see "Uploads" below)
@@ -76,7 +78,9 @@ Every tool except `vibo_healthcheck` carries `_meta: familyMeta(intent, …)`
 (mcp-host context groups, group `family`); `tests/hints.test.ts` enumerates the
 served tools, so a new tool must pick its intent there. The canonical reads are
 `vibo_list_events` (whats-on) and `vibo_list_notifications` (whats-new), each
-with `view: "brief"`.
+with `view: "brief"`. Their date decisions are recorded in `tests/hints.test.ts`:
+events are **ranged** (`start`/`end`), notifications are **standing** (unread or
+latest, so no `when`).
 
 Each tool file exports `register<Domain>Tools(server)` calling
 `server.registerTool(...)` and returns `minifiedResult(...)` (or `viewResponse(...)` from `src/view.ts` for the `view` reads). `index.ts` wires them

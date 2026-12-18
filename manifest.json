@@ -107,7 +107,7 @@
     },
     {
       "name": "vibo_list_events",
-      "description": "List your upcoming or past events"
+      "description": "List your upcoming or past events, optionally within a date range"
     },
     {
       "name": "vibo_get_event",
