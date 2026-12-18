@@ -7,6 +7,7 @@ import {
   briefLine,
   briefResult,
   briefViewParam,
+  briefWindowParams,
   confirmTokenParam,
   isBriefView,
   minifiedResult,
@@ -25,6 +26,7 @@ import {
 import { limitSchema, skipSchema, pagination, confirmWrite, CONFIRM_NOTE } from './shared.js';
 import { familyMeta } from './hints.js';
 import { pageOf } from '../brief.js';
+import { eventsInRange } from '../events-range.js';
 
 /** Who writes the text a brief event line carries. */
 const EVENT_TITLES_AUTHOR = 'Event titles are written by the event\'s hosts and DJ, not by Vibo.';
@@ -43,15 +45,17 @@ export function registerEventTools(server: McpServer, client: ViboClient): void 
     'vibo_list_events',
     {
       description:
-        "List the events you're part of (as host or guest). Defaults to upcoming events; pass past:true for events that have already happened. Optionally filter by a search query.",
+        "List the events you're part of (as host or guest). Defaults to upcoming events; pass past:true for events that have already happened. Optionally filter by a search query, or by date with start/end (YYYY-MM-DD, both inclusive, your time zone): a range with no start, or one starting today or earlier, also reads past events unless past is set, and limit/skip then page the matching events.",
       annotations: toolAnnotations({ title: 'List Vibo events', readOnly: true, openWorld: true }),
       _meta: familyMeta('whats-on', {
         canonical: true,
+        when: { start: 'start', end: 'end' },
         aliases: ['wedding', 'party', 'event', 'dj', 'vibo', 'music planning', 'reception'],
       }),
       inputSchema: z.object({
-        past: z.boolean().optional().describe('Return past events instead of upcoming (default false).'),
+        past: z.boolean().optional().describe('Return past events instead of upcoming (default false; with start/end, omit it to let the range decide).'),
         q: z.string().optional().describe('Search events by title.'),
+        ...briefWindowParams(),
         limit: limitSchema,
         skip: skipSchema,
         view: briefViewParam(
@@ -60,7 +64,32 @@ export function registerEventTools(server: McpServer, client: ViboClient): void 
         ),
       }),
     },
-    async ({ past, q, limit, skip, view }) => {
+    async ({ past, q, start, end, limit, skip, view }) => {
+      if (start || end) {
+        const page = pagination(limit, skip);
+        const { matches, undated, checkedOnly } = await eventsInRange(client, { start, end, past, q });
+        const events = matches.slice(page.skip, page.skip + page.limit);
+        const shownTo = page.skip + events.length;
+        const more = shownTo < matches.length;
+        if (isBriefView(view)) {
+          const header = [
+            ...(undated ? [`${undated} event${undated === 1 ? '' : 's'} with no date, not shown`] : []),
+            ...(checkedOnly !== undefined ? [`only ${checkedOnly} events were checked for these dates; narrow with q`] : []),
+          ];
+          return briefResult(events.map(eventBrief), {
+            header,
+            ...(more ? { total: matches.length } : {}),
+            whoWrote: EVENT_TITLES_AUTHOR,
+          });
+        }
+        return minifiedResult({
+          events,
+          next: more ? { skip: shownTo, limit: page.limit } : null,
+          totalCount: matches.length,
+          undatedCount: undated,
+          ...(checkedOnly !== undefined ? { checkedOnly } : {}),
+        });
+      }
       const variables = {
         pagination: pagination(limit, skip),
         ...(q ? { filter: { q } } : {}),

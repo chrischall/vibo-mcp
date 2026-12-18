@@ -69,7 +69,8 @@ config error only appears on the first tool call.
 
 ### Reads
 - `vibo_get_me` — your profile (and whether Spotify/Apple Music are connected).
-- `vibo_list_events` — your upcoming (or `past:true`) events.
+- `vibo_list_events` — your upcoming (or `past:true`) events, or the ones between
+  `start` and `end`.
 - `vibo_get_event` — full details for one event.
 - `vibo_list_sections` — an event's timeline (Ceremony, First Dance, Dinner, …).
 - `vibo_get_section_songs` — songs requested in a section, with likes/flags/comments.
@@ -192,6 +193,24 @@ A line starting with `-- ` is a note, not an item: `-- none` for an empty
 page, `-- N of M shown` when Vibo's `totalCount` says more exist, `-- more`
 when a next page exists with no total. Page with `skip`/`limit` as usual.
 
+### A date range on `vibo_list_events`
+
+`start` and `end` (`YYYY-MM-DD`, either or both, inclusive, in your time zone)
+keep only the events whose brief-line date falls in the range, in date order.
+
+- Vibo has no date filter, so the server reads the list and filters it. It
+  reads at most 1,000 events per list. If that was not all of them, a brief
+  note says `-- only N events were checked…` (`checkedOnly` without brief).
+- A range that starts today or earlier, or has no `start`, reads past events as
+  well as upcoming ones. Set `past` to read one list only: for upcoming events
+  up to a day, pass `end` with `past:false` (or `start` as today).
+- `limit`/`skip` page the matching events, and `-- N of M shown` counts them.
+- Events with no date are in no range: a brief note counts them
+  (`undatedCount` without brief).
+
+`vibo_list_notifications` takes no range: it always answers with the latest
+notifications and their read state.
+
 ### The other 33 tools have no `view`
 
 - **The 27 mutating tools** (every confirmation-gated write, plus
@@ -228,10 +247,11 @@ Vibo is a member of the **family** group (mcp-host context groups): 42 of 43 too
   - **send:** `vibo_comment_on_song`, `vibo_comment_on_section`, `vibo_invite_users`
 <!-- /fleet:context-groups -->
 
-The canonical event read takes no date range (Vibo lists upcoming or past,
-not a window) and no subject: nothing here lists people or properties to
-pick between, so the group asks it for all of your events. Writes keep their
-confirmation gate whatever group asks.
+The canonical event read takes a date range (`start`/`end`) and no subject;
+the notification read takes neither, and answers with the latest whatever the
+dates. Nothing here lists people or properties to pick between, so the group
+asks about all of your events. Writes keep their confirmation gate whatever
+group asks.
 
 A compound ask reaches this server through the group, e.g. "what's coming up
 for the family this month — anything new from the DJ?" puts the brief event
