@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.7.1](https://github.com/chrischall/vibo-mcp/compare/v2.7.0...v2.7.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **client:** pace requests and back off when the service is rate limiting ([#230](https://github.com/chrischall/vibo-mcp/issues/230)) ([a5afb39](https://github.com/chrischall/vibo-mcp/commit/a5afb395cfed9e7a7191a490f0ce3399707711e3))
+
 ## [2.7.0](https://github.com/chrischall/vibo-mcp/compare/v2.6.0...v2.7.0) (2026-12-18)
 
 
