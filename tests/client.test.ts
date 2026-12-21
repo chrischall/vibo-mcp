@@ -8,6 +8,9 @@ import { saveSession } from '../src/session-store.js';
 import { GET_ME } from '../src/gql.js';
 import { stubUpload } from './helpers.js';
 
+/** Scripted responses: request pacing has its own suite (pacing.test.ts). */
+const unpaced = { minIntervalMs: 0 };
+
 type RouterResult = { status?: number; data?: unknown; errors?: unknown };
 interface Call {
   query: string;
@@ -56,7 +59,7 @@ afterEach(() => {
 describe('ViboClient auth lifecycle', () => {
   it('throws a deferred config error (no network) when no credentials are set', async () => {
     const calls = installFetch(() => ({ data: {} }));
-    const client = new ViboClient();
+    const client = new ViboClient(unpaced);
     await expect(client.gql(GET_ME)).rejects.toThrow(/credentials are not configured/i);
     expect(calls).toHaveLength(0);
   });
@@ -70,7 +73,7 @@ describe('ViboClient auth lifecycle', () => {
       return { errors: [{ message: 'no token' }] };
     });
 
-    const client = new ViboClient();
+    const client = new ViboClient(unpaced);
     const data = await client.gql<{ me: { _id: string } }>(GET_ME);
 
     expect(data.me._id).toBe('u1');
@@ -87,7 +90,7 @@ describe('ViboClient auth lifecycle', () => {
       if (isOp(query, 'mutation signIn')) return { data: { signIn: { accessToken: 'AT', refreshToken: 'RT' } } };
       return { data: { me: { _id: 'u1' } } };
     });
-    const client = new ViboClient();
+    const client = new ViboClient(unpaced);
     await client.gql(GET_ME);
     await client.gql(GET_ME);
     expect(calls.filter((c) => isOp(c.query, 'mutation signIn'))).toHaveLength(1);
@@ -105,7 +108,7 @@ describe('ViboClient auth lifecycle', () => {
       return { errors: [{ message: 'unexpected' }] };
     });
 
-    const client = new ViboClient();
+    const client = new ViboClient(unpaced);
     const data = await client.gql<{ me: { _id: string } }>(GET_ME);
 
     expect(data.me._id).toBe('u1');
@@ -128,7 +131,7 @@ describe('ViboClient auth lifecycle', () => {
       return { errors: [{ message: 'unexpected' }] };
     });
 
-    const client = new ViboClient();
+    const client = new ViboClient(unpaced);
     const data = await client.gql<{ me: { _id: string } }>(GET_ME);
     expect(data.me._id).toBe('u9');
     expect(calls.some((c) => isOp(c.query, 'mutation signIn'))).toBe(true);
@@ -137,7 +140,7 @@ describe('ViboClient auth lifecycle', () => {
   it('surfaces a non-auth GraphQL error without retrying', async () => {
     process.env.VIBO_ACCESS_TOKEN = 'AT0';
     const calls = installFetch(() => ({ errors: [{ message: 'Section is locked' }] }));
-    const client = new ViboClient();
+    const client = new ViboClient(unpaced);
     await expect(client.gql(GET_ME)).rejects.toThrow(/Section is locked/);
     expect(calls).toHaveLength(1); // no retry on a non-auth error
   });
@@ -149,7 +152,7 @@ describe('ViboClient auth lifecycle', () => {
       if (isOp(query, 'mutation refreshToken')) return { data: { refreshToken: { accessToken: 'AT2', refreshToken: 'RT2' } } };
       return { errors: [{ code: 'FORBIDDEN', message: 'You do not have permission to remove users' }] };
     });
-    const client = new ViboClient();
+    const client = new ViboClient(unpaced);
     const err = await client.gql<never>('mutation removeUser { removeUser }').catch((e: unknown) => e as Error);
     expect(err).toBeInstanceOf(Error);
     expect(err.message).toMatch(/permission/i);
@@ -161,7 +164,7 @@ describe('ViboClient auth lifecycle', () => {
     process.env.VIBO_ACCESS_TOKEN = 'AT0';
     process.env.VIBO_REFRESH_TOKEN = 'RT0';
     const calls = installFetch(() => ({ errors: [{ message: 'Action is not allowed for user' }] }));
-    const client = new ViboClient();
+    const client = new ViboClient(unpaced);
     const err = await client.gql<never>('mutation reorderSongsBatch { x }').catch((e: unknown) => e as Error & { hint?: string });
     expect(err.message).toMatch(/permission/i);
     expect(err.message).toContain('Action is not allowed for user');
@@ -172,7 +175,7 @@ describe('ViboClient auth lifecycle', () => {
     process.env.VIBO_ACCESS_TOKEN = 'AT0';
     process.env.VIBO_REFRESH_TOKEN = 'RT0';
     installFetch(() => ({ errors: [{ message: 'Links are not allowed in comments' }] }));
-    const client = new ViboClient();
+    const client = new ViboClient(unpaced);
     const err = await client.gql<never>('mutation x { x }').catch((e: unknown) => e as Error);
     expect(err.message).toContain('Links are not allowed in comments');
     expect(err.message).not.toMatch(/permission/i);
@@ -186,7 +189,7 @@ describe('ViboClient auth lifecycle', () => {
       if (isOp(query, 'mutation refreshToken')) return { data: { refreshToken: { accessToken: 'AT2', refreshToken: 'RT2' } } };
       return n++ === 0 ? { errors: [{ code: 'UNAUTHORIZED', message: 'Not allowed: token expired' }] } : { data: { ok: true } };
     });
-    const client = new ViboClient();
+    const client = new ViboClient(unpaced);
     await expect(client.gql('query q { ok }')).resolves.toEqual({ ok: true });
   });
 
@@ -194,7 +197,7 @@ describe('ViboClient auth lifecycle', () => {
     process.env.VIBO_ACCESS_TOKEN = 'AT0';
     process.env.VIBO_REFRESH_TOKEN = 'RT0';
     const calls = installFetch(() => ({ status: 403 }));
-    const client = new ViboClient();
+    const client = new ViboClient(unpaced);
     await expect(client.gql('mutation updateSection { x }')).rejects.toThrow(/permission/i);
     expect(calls).toHaveLength(1);
   });
@@ -203,7 +206,7 @@ describe('ViboClient auth lifecycle', () => {
     process.env.VIBO_ACCESS_TOKEN = 'AT0';
     process.env.VIBO_REFRESH_TOKEN = 'RT0';
     const calls = installFetch(() => ({ errors: [{ code: 'BAD_USER_INPUT', message: 'Invalid login email for invitee' }] }));
-    const client = new ViboClient();
+    const client = new ViboClient(unpaced);
     await expect(client.gql('mutation inviteUsers { x }')).rejects.toThrow(/Invalid login email/);
     expect(calls).toHaveLength(1);
   });
@@ -213,7 +216,7 @@ describe('ViboClient auth lifecycle', () => {
     const calls = installFetch(({ token }) =>
       token === 'SAVED' ? { data: { me: { _id: 'u1' } } } : { errors: [{ code: 'UNAUTHORIZED' }] },
     );
-    const client = new ViboClient();
+    const client = new ViboClient(unpaced);
     const data = await client.gql<{ me: { _id: string } }>(GET_ME);
     expect(data.me._id).toBe('u1');
     // used the saved token directly — no signIn needed
@@ -231,7 +234,7 @@ describe('ViboClient auth lifecycle', () => {
       if (token === 'FRESH') return { data: { me: { _id: 'u1' } } };
       return { errors: [{ code: 'UNAUTHORIZED' }] };
     });
-    const client = new ViboClient();
+    const client = new ViboClient(unpaced);
     const data = await client.gql<{ me: { _id: string } }>(GET_ME);
     expect(data.me._id).toBe('u1');
     // logged in fresh; never sent the STALE saved token
@@ -256,11 +259,11 @@ describe('ViboClient auth lifecycle', () => {
       return { errors: [{ code: 'UNAUTHORIZED', message: 'Not authorized. Try to log in' }] };
     });
 
-    await new ViboClient().gql(GET_ME); // refreshes AT0/RT0 -> AT2/RT2
+    await new ViboClient(unpaced).gql(GET_ME); // refreshes AT0/RT0 -> AT2/RT2
 
     // Restart: same env, fresh process.
     calls.length = 0;
-    const data = await new ViboClient().gql<{ me: { _id: string } }>(GET_ME);
+    const data = await new ViboClient(unpaced).gql<{ me: { _id: string } }>(GET_ME);
     expect(data.me._id).toBe('u1');
     expect(calls).toHaveLength(1);
     expect(calls[0].token).toBe('AT2');
@@ -274,12 +277,12 @@ describe('ViboClient auth lifecycle', () => {
       if (token === 'OLD') return { errors: [{ code: 'UNAUTHORIZED' }] };
       return { data: { me: { _id: 'u1' } } };
     });
-    await new ViboClient().gql(GET_ME); // saves OLD2/OLD_RT2 with OLD lineage
+    await new ViboClient(unpaced).gql(GET_ME); // saves OLD2/OLD_RT2 with OLD lineage
 
     process.env.VIBO_ACCESS_TOKEN = 'NEW';
     process.env.VIBO_REFRESH_TOKEN = 'NEW_RT';
     const calls = installFetch(() => ({ data: { me: { _id: 'u2' } } }));
-    await new ViboClient().gql(GET_ME);
+    await new ViboClient(unpaced).gql(GET_ME);
     expect(calls[0].token).toBe('NEW');
   });
 
@@ -287,7 +290,7 @@ describe('ViboClient auth lifecycle', () => {
     saveSession({ accessToken: 'CAPTURED', refreshToken: 'CR' });
     process.env.VIBO_ACCESS_TOKEN = 'ENV';
     const calls = installFetch(() => ({ data: { me: { _id: 'u1' } } }));
-    await new ViboClient().gql(GET_ME);
+    await new ViboClient(unpaced).gql(GET_ME);
     expect(calls[0].token).toBe('ENV');
   });
 
@@ -295,7 +298,7 @@ describe('ViboClient auth lifecycle', () => {
     const calls = installFetch(({ token }) =>
       token === 'CAP' ? { data: { me: { _id: 'u2' } } } : { errors: [{ code: 'UNAUTHORIZED' }] },
     );
-    const client = new ViboClient(); // no creds → config error
+    const client = new ViboClient(unpaced); // no creds → config error
     await expect(client.gql(GET_ME)).rejects.toThrow(/credentials are not configured/i);
     expect(calls).toHaveLength(0);
 
@@ -305,7 +308,7 @@ describe('ViboClient auth lifecycle', () => {
 
     // setTokens does NOT persist (the session tool persists after GET_ME), so a
     // fresh client with no creds still has nothing to load.
-    await expect(new ViboClient().gql(GET_ME)).rejects.toThrow(/credentials are not configured/i);
+    await expect(new ViboClient(unpaced).gql(GET_ME)).rejects.toThrow(/credentials are not configured/i);
   });
 
   // fleet-audit #794: a captured pair is verified on an ISOLATED client, so a
@@ -317,7 +320,7 @@ describe('ViboClient auth lifecycle', () => {
       const calls = installFetch(({ token }) =>
         token === 'GOOD' ? { data: { me: { _id: 'u1' } } } : { errors: [{ code: 'UNAUTHORIZED' }] },
       );
-      const client = new ViboClient();
+      const client = new ViboClient(unpaced);
       await expect(client.adoptVerifiedTokens('BAD', null, GET_ME)).rejects.toThrow();
       calls.length = 0;
       const data = await client.gql<{ me: { _id: string } }>(GET_ME);
@@ -332,7 +335,7 @@ describe('ViboClient auth lifecycle', () => {
         if (isOp(query, 'mutation signIn')) return { data: { signIn: { accessToken: 'ENVAT', refreshToken: 'ENVRT' } } };
         return token === 'ENVAT' ? { data: { me: { _id: 'env-user' } } } : { errors: [{ code: 'UNAUTHORIZED' }] };
       });
-      await expect(new ViboClient().adoptVerifiedTokens('BAD', null, GET_ME)).rejects.toThrow();
+      await expect(new ViboClient(unpaced).adoptVerifiedTokens('BAD', null, GET_ME)).rejects.toThrow();
       expect(calls.some((c) => isOp(c.query, 'mutation signIn'))).toBe(false);
     });
 
@@ -343,11 +346,11 @@ describe('ViboClient auth lifecycle', () => {
         }
         return token === 'AT2' ? { data: { me: { _id: 'u3' } } } : { errors: [{ code: 'UNAUTHORIZED' }] };
       });
-      const client = new ViboClient();
+      const client = new ViboClient(unpaced);
       const res = await client.adoptVerifiedTokens<{ me: { _id: string } }>('STALE', 'RT1', GET_ME);
       expect(res).toEqual({ data: { me: { _id: 'u3' } }, accessToken: 'AT2', refreshToken: 'RT2' });
       // The verifier did not write session.json — the caller persists.
-      await expect(new ViboClient().gql(GET_ME)).rejects.toThrow(/credentials are not configured/i);
+      await expect(new ViboClient(unpaced).gql(GET_ME)).rejects.toThrow(/credentials are not configured/i);
       // The live client now uses the rotated token.
       calls.length = 0;
       await client.gql(GET_ME);
@@ -362,7 +365,7 @@ describe('ViboClient auth lifecycle', () => {
       if (isOp(query, 'mutation signIn')) return { data: { signIn: { accessToken: 'AT', refreshToken: 'RT' } } };
       return { data: { me: { _id: 'u1' } } };
     });
-    const client = new ViboClient();
+    const client = new ViboClient(unpaced);
     await Promise.all([client.gql(GET_ME), client.gql(GET_ME), client.gql(GET_ME)]);
     expect(calls.filter((c) => isOp(c.query, 'mutation signIn'))).toHaveLength(1);
   });
@@ -394,7 +397,7 @@ describe('cancellation', () => {
     try {
       const controller = new AbortController();
       await withCallSignal(controller.signal, () =>
-        new ViboClient().gql('query { __typename }').catch(() => undefined),
+        new ViboClient(unpaced).gql('query { __typename }').catch(() => undefined),
       );
       expect(signals.length, 'no request was made').toBeGreaterThan(0);
       expect(signals[0]).toBeInstanceOf(AbortSignal);
@@ -430,7 +433,7 @@ describe('cancellation', () => {
     try {
       const controller = new AbortController();
       await withCallSignal(controller.signal, () =>
-        new ViboClient()
+        new ViboClient(unpaced)
           .gqlUpload('mutation ($f: Upload!) { upload(file: $f) { _id } }', { f: null }, {
             f: { filename: 'a.txt', contentType: 'text/plain', data: Buffer.from('hi') } as never,
           })
@@ -452,7 +455,7 @@ describe('cancellation', () => {
 
 describe('multipart upload responses', () => {
   const upload = () =>
-    new ViboClient().gqlUpload('mutation uploadUserPhoto($photo: Upload!) { uploadUserPhoto(photo: $photo) }', { photo: null }, {
+    new ViboClient(unpaced).gqlUpload('mutation uploadUserPhoto($photo: Upload!) { uploadUserPhoto(photo: $photo) }', { photo: null }, {
       'variables.photo': stubUpload('x', 'a.jpg'),
     });
   function respond(status: number, text: string, headers: Record<string, string> = {}) {
@@ -516,7 +519,7 @@ describe('multipart upload responses', () => {
       text: fail,
       json: fail,
     } as unknown as Response);
-    const err = (await new ViboClient()
+    const err = (await new ViboClient(unpaced)
       .gql('mutation createSongComment($c: String!) { createSongComment(c: $c) { _id } }', { c: 'x' })
       .catch((e: unknown) => e)) as Error;
     expect(err.message).toMatch(/may already have been applied/);
@@ -560,7 +563,7 @@ describe('timeouts and dropped connections', () => {
 
   it('a timed-out mutation says the change may have been applied and to check before retrying', async () => {
     process.env.VIBO_ACCESS_TOKEN = 'AT';
-    const err = await timeOut(() => new ViboClient().gql('mutation inviteUsers($x: String) { inviteUsers(x: $x) }'));
+    const err = await timeOut(() => new ViboClient(unpaced).gql('mutation inviteUsers($x: String) { inviteUsers(x: $x) }'));
     expect(err.message).toMatch(/timed out/);
     expect(err.message).toMatch(/may (already )?have been applied|outcome is unknown/i);
     expect(err.hint).toMatch(/before retrying/i);
@@ -570,7 +573,7 @@ describe('timeouts and dropped connections', () => {
   it('a dropped connection on a mutation is also an unknown outcome', async () => {
     process.env.VIBO_ACCESS_TOKEN = 'AT';
     failFetch('TypeError');
-    const err = (await new ViboClient()
+    const err = (await new ViboClient(unpaced)
       .gql('  mutation addComment { x }')
       .catch((e: unknown) => e)) as Error & { hint?: string };
     expect(err.hint).toMatch(/before retrying/i);
@@ -579,7 +582,7 @@ describe('timeouts and dropped connections', () => {
   it('a timed-out upload (always a write) is an unknown outcome', async () => {
     process.env.VIBO_ACCESS_TOKEN = 'AT';
     failFetch('TimeoutError');
-    const err = (await new ViboClient()
+    const err = (await new ViboClient(unpaced)
       .gqlUpload('mutation uploadUserPhoto($photo: Upload!) { uploadUserPhoto(photo: $photo) }', { photo: null }, {
         'variables.photo': stubUpload('x', 'a.jpg'),
       })
@@ -593,7 +596,7 @@ describe('timeouts and dropped connections', () => {
     // a query) and reported a dropped write as a safe-to-retry read.
     process.env.VIBO_ACCESS_TOKEN = 'AT';
     failFetch('TypeError');
-    const err = (await new ViboClient()
+    const err = (await new ViboClient(unpaced)
       .gql('fragment F on User { _id }\nmutation addComment { addComment { ...F } }')
       .catch((e: unknown) => e)) as Error & { hint?: string };
     expect(err.message).toMatch(/outcome is unknown/i);
@@ -603,7 +606,7 @@ describe('timeouts and dropped connections', () => {
   it('a query that merely mentions "mutation" in a string is still a read', async () => {
     process.env.VIBO_ACCESS_TOKEN = 'AT';
     failFetch('TypeError');
-    const err = (await new ViboClient()
+    const err = (await new ViboClient(unpaced)
       .gql('query q { search(q: "mutation") { id } }')
       .catch((e: unknown) => e)) as Error & { hint?: string };
     expect(err.hint).not.toMatch(/before retrying/i);
@@ -611,7 +614,7 @@ describe('timeouts and dropped connections', () => {
 
   it('a timed-out read is still safe to retry', async () => {
     process.env.VIBO_ACCESS_TOKEN = 'AT';
-    const err = await timeOut(() => new ViboClient().gql(GET_ME));
+    const err = await timeOut(() => new ViboClient(unpaced).gql(GET_ME));
     expect(err.message).toMatch(/timed out/);
     expect(err.hint).toMatch(/retry/i);
     expect(err.hint).not.toMatch(/before retrying/i);
