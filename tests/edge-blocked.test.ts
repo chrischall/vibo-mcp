@@ -7,6 +7,9 @@ import { createTestHarness } from '@chrischall/mcp-utils/test';
 import { ViboClient } from '../src/client.js';
 import { registerProfileTools } from '../src/tools/profile.js';
 
+/** Scripted responses: request pacing has its own suite (pacing.test.ts). */
+const unpaced = { minIntervalMs: 0 };
+
 // A CloudFront WAF refusal (the page Zola served on 2026-10-01). It answers
 // 403, which this client read as "you don't have permission in this event —
 // ask the host or DJ", and on a refresh it ended in "sign in again". Neither
@@ -55,7 +58,7 @@ afterEach(() => {
 describe('CDN/WAF edge blocks', () => {
   it('vibo_healthcheck names a CloudFront 403 block page instead of a permission denial', async () => {
     global.fetch = vi.fn(async () => blocked()) as unknown as typeof fetch;
-    const client = new ViboClient({ accessToken: 'AT', refreshToken: 'RT' });
+    const client = new ViboClient({ ...unpaced, accessToken: 'AT', refreshToken: 'RT' });
     const h = await createTestHarness((s) => registerProfileTools(s, client));
     const res = await h.callTool('vibo_healthcheck');
     expect(res.isError).toBe(true);
@@ -73,7 +76,7 @@ describe('CDN/WAF edge blocks', () => {
         : new Response(JSON.stringify({ errors: [{ code: 'UNAUTHORIZED', message: 'Not authorized' }] }), { status: 401 }),
     );
     global.fetch = fetchMock as unknown as typeof fetch;
-    const client = new ViboClient({ accessToken: 'AT', refreshToken: 'RT' });
+    const client = new ViboClient({ ...unpaced, accessToken: 'AT', refreshToken: 'RT' });
     const err = await client.gql<never>('query getMe { me { _id } }').catch((e: unknown) => e as EdgeBlockedError);
     expect(err).toBeInstanceOf(EdgeBlockedError);
     expect(err.status).toBe(403);
@@ -87,7 +90,7 @@ describe('CDN/WAF edge blocks', () => {
 
   it('a plain HTTP 403 from the API is still a permission denial', async () => {
     global.fetch = vi.fn(async () => new Response('{}', { status: 403 })) as unknown as typeof fetch;
-    const client = new ViboClient({ accessToken: 'AT' });
+    const client = new ViboClient({ ...unpaced, accessToken: 'AT' });
     await expect(client.gql('mutation updateSection { x }')).rejects.toThrow(/permission/i);
   });
 });

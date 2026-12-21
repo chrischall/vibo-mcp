@@ -7,11 +7,14 @@ import {
   McpToolError,
   SessionNotAuthenticatedError,
   assertNotEdgeBlocked,
+  createThrottle,
   EdgeBlockedError,
+  RateLimitError,
   truncateErrorMessage,
   withAmbientCancellation,
+  type Throttle,
 } from '@chrischall/mcp-utils';
-import { createGraphqlClient, type GraphqlClient } from '@chrischall/mcp-utils/graphql';
+import { createGraphqlClient, isReadOnlyGraphqlDocument, type GraphqlClient } from '@chrischall/mcp-utils/graphql';
 import { loadSession, saveSession } from './session-store.js';
 import type { UploadFile } from './upload-source.js';
 
@@ -32,6 +35,18 @@ const DEFAULT_API_URL = 'https://api.vibodj.com/v2/graphql';
 const SERVICE = 'Vibo';
 const SIGN_IN_HOST = 'https://web.vibodj.com';
 const REQUEST_TIMEOUT_MS = 30_000;
+
+/** Minimum spacing between the starts of two requests to Vibo. */
+export const MIN_REQUEST_INTERVAL_MS = 250;
+/** How many times a rate-limited (429) query is sent again. Mutations never are. */
+export const MAX_RATE_LIMIT_RETRIES = 2;
+/** The wait before a retry when a 429 names none. */
+export const DEFAULT_RATE_LIMIT_WAIT_MS = 2_000;
+/**
+ * The longest single wait a 429's Retry-After is honoured for. Two of these
+ * keep a rate-limited call inside about 25 s.
+ */
+export const MAX_RATE_LIMIT_WAIT_MS = 10_000;
 
 /** `signIn` exchanges email + password for an access/refresh token pair. */
 const SIGN_IN = `
@@ -124,6 +139,10 @@ export interface ViboClientOptions {
    * live session or verifying against some other account.
    */
   isolated?: boolean;
+  /** Minimum spacing between request starts (default {@link MIN_REQUEST_INTERVAL_MS}). */
+  minIntervalMs?: number;
+  /** Injectable wait used between rate-limit retries (tests). */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 /**
@@ -244,18 +263,48 @@ export class ViboClient {
   // permission/expiry classification below stay here: they are Vibo's rules.
   // Pure to build — safe at Worker global scope.
   private readonly graphql: GraphqlClient;
+  // The client for every MUTATION (writes, and the sign-in and token-refresh
+  // mutations): the same transport and pacing, but NO 429 retry, so a write is
+  // never re-sent — and a password never re-posted — because Vibo said "slow
+  // down". Queries (reads) use `graphql`, which retries a 429.
+  private readonly mutationGraphql: GraphqlClient;
+
+  // Every request — sign-in, refresh, reads, writes, uploads — goes through
+  // this one throttle, so concurrent tool calls cannot burst at Vibo. Pure to
+  // build: nothing is scheduled until the first request.
+  private readonly throttle: Throttle;
 
   // See ViboClientOptions.isolated.
   private readonly isolated: boolean;
 
   constructor(opts: ViboClientOptions = {}) {
     this.apiUrl = opts.apiUrl ?? readEnvVar('VIBO_API_URL') ?? DEFAULT_API_URL;
-    this.graphql = createGraphqlClient({
+    this.throttle = createThrottle({ minIntervalMs: opts.minIntervalMs ?? MIN_REQUEST_INTERVAL_MS });
+    // The global fetch is looked up per request (never captured), and every
+    // attempt — a 429 retry included — waits its turn on the throttle.
+    const pacedFetch: typeof fetch = (input, init) => this.throttle(() => fetch(input, init));
+    const base = {
       endpoint: this.apiUrl,
       serviceName: SERVICE,
       timeout: REQUEST_TIMEOUT_MS,
       writeOutcomeHint: WRITE_OUTCOME_HINT,
+      fetchImpl: pacedFetch,
+      ...(opts.sleep ? { sleep: opts.sleep } : {}),
+      onRateLimited: ({ retryAfterMs }: { retryAfterMs?: number }) =>
+        new RateLimitError(SERVICE, retryAfterMs === undefined ? undefined : Math.ceil(retryAfterMs / 1000)),
+    };
+    // A query (read) Vibo refuses with a 429 is re-sent at most twice, after the
+    // Retry-After it names (capped). Mutations go to mutationGraphql instead.
+    this.graphql = createGraphqlClient({
+      ...base,
+      retry: {
+        count: MAX_RATE_LIMIT_RETRIES,
+        delayMs: DEFAULT_RATE_LIMIT_WAIT_MS,
+        honorRetryAfter: true,
+        maxRetryAfterMs: MAX_RATE_LIMIT_WAIT_MS,
+      },
     });
+    this.mutationGraphql = createGraphqlClient({ ...base, retry: { count: 0, delayMs: 0 } });
     this.isolated = opts.isolated ?? false;
     const env = (name: string): string | undefined => (this.isolated ? undefined : readEnvVar(name));
     this.email = opts.email ?? env('VIBO_EMAIL') ?? null;
@@ -443,17 +492,22 @@ export class ViboClient {
 
     let response: Response;
     try {
-      response = await fetch(this.apiUrl, {
+      response = await this.throttle(() => fetch(this.apiUrl, {
         method: 'POST',
         headers, // NB: no content-type — fetch sets the multipart boundary
         body: form,
         signal: requestSignal(),
-      });
+      }));
     } catch (err) {
       // An upload is always a write (the multipart path only carries mutations).
       throw uploadTransportError(err);
     }
 
+    // An upload is always a mutation: a 429 is reported at once, never re-sent.
+    if (response.status === 429) {
+      const seconds = Number(response.headers.get('retry-after') ?? NaN);
+      throw new RateLimitError(SERVICE, Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined);
+    }
     const body = await readGraphQLBody<T>(response);
     return { status: response.status, body };
   }
@@ -542,7 +596,8 @@ export class ViboClient {
     variables: Record<string, unknown>,
     token: string | null,
   ): Promise<{ status: number; body: GraphQLResponse<T> }> {
-    const result = await this.graphql.execute<T>({
+    const client = isReadOnlyGraphqlDocument(query) ? this.graphql : this.mutationGraphql;
+    const result = await client.execute<T>({
       query,
       variables,
       ...(token ? { headers: { 'x-token': token } } : {}),
