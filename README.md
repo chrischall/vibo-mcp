@@ -43,11 +43,13 @@ first tool call.
 `vibo_capture_session` reads your signed-in tab through the ContextMint Bridge
 browser extension:
 
-- **Chrome:** install it from the Chrome Web Store.
-- **Safari:** install it from the App Store.
-- **Fallback:** the release zip from
-  [github.com/nullnet-app/contextmint-bridge/releases](https://github.com/nullnet-app/contextmint-bridge/releases),
-  loaded unpacked at `chrome://extensions` (Developer mode → Load unpacked).
+Its Chrome Web Store and App Store listings aren't public yet, so until they
+are, install a build from
+[github.com/nullnet-app/contextmint-bridge/releases](https://github.com/nullnet-app/contextmint-bridge/releases):
+
+- **Chrome:** load the release zip unpacked at `chrome://extensions`
+  (Developer mode → Load unpacked).
+- **Safari:** follow the bridge repo's README.
 
 Approve the 8-digit pair code the extension shows on first use.
 
