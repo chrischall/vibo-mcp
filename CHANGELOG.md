@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.7.2](https://github.com/chrischall/vibo-mcp/compare/v2.7.1...v2.7.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deps:** bump @chrischall/mcp-utils to 3.17.1 ([#239](https://github.com/chrischall/vibo-mcp/issues/239)) ([ca70a0d](https://github.com/chrischall/vibo-mcp/commit/ca70a0d846218d536528079b45edaaf2f2e4a573))
+* **deps:** bump the production-dependencies group with 3 updates ([#233](https://github.com/chrischall/vibo-mcp/issues/233)) ([0cfe063](https://github.com/chrischall/vibo-mcp/commit/0cfe063b7ffb979fa34884e9bbac8f5e2e9902a1))
+
+
+### Documentation
+
+* **readme:** say the ContextMint Bridge store listings aren't public yet ([#236](https://github.com/chrischall/vibo-mcp/issues/236)) ([fcd0838](https://github.com/chrischall/vibo-mcp/commit/fcd08385797790431e213485bc844c0c4dc62e03))
+* **skills:** say the ContextMint Bridge store listings aren't public yet ([#238](https://github.com/chrischall/vibo-mcp/issues/238)) ([b42276a](https://github.com/chrischall/vibo-mcp/commit/b42276a000bba4e4b2959aeef73cf69d04d07190))
+
 ## [2.7.1](https://github.com/chrischall/vibo-mcp/compare/v2.7.0...v2.7.1) (2026-12-21)
 
 
